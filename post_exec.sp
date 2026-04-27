@@ -9,61 +9,94 @@ public Plugin myinfo =
     url         = "https://github.com/LeandroTheDev/post_exec"
 };
 
+char   gv_PostExecPath[PLATFORM_MAX_PATH];
+float  gv_PostExecDelayToExec;
+bool   gv_PostExecRunOnMapStart;
+
+ConVar g_PostExecPath;
+ConVar g_PostExecDelayToExec;
+ConVar g_PostExecRunOnMapStart;
+
+void   ReadVariables()
+{
+    g_PostExecPath.GetString(gv_PostExecPath, sizeof(gv_PostExecPath));
+    PrintToServer("[PostExec] Post exec path: %s", gv_PostExecPath);
+
+    gv_PostExecDelayToExec = g_PostExecDelayToExec.FloatValue;
+    PrintToServer("[PostExec] Post exec delay to exec: %f", gv_PostExecDelayToExec);
+
+    gv_PostExecRunOnMapStart = g_PostExecRunOnMapStart.BoolValue;
+    PrintToServer("[PostExec] Post exec run on map start: %b", gv_PostExecRunOnMapStart);
+}
+
+void RunExec()
+{
+    if (gv_PostExecPath[0] == '\0')
+    {
+        PrintToServer("[PostExec] No postExec parameter found.");
+        return;
+    }
+
+    if (gv_PostExecDelayToExec > 0.0)
+        CreateTimer(gv_PostExecDelayToExec, Timer_ExecuteCfg);
+    else
+        ExecuteCfgFile(gv_PostExecPath);
+}
+
 public void OnPluginStart()
 {
-    char path[PLATFORM_MAX_PATH] = "";
-    char commandLine[2048];
-    GetCommandLine(commandLine, sizeof(commandLine));
+    g_PostExecPath = CreateConVar(
+        "postExec",
+        "",
+        "Path to the cfg file to execute on server start",
+        FCVAR_NONE,
+        false,
+        0.0,
+        false,
+        0.0);
 
-    char search[] = "-postExec";
-    int        index    = StrContains(commandLine, search);
+    g_PostExecDelayToExec = CreateConVar(
+        "postExecDelayToExec",
+        "0.0",
+        "Delay in seconds before executing the cfg file",
+        FCVAR_NONE,
+        true,
+        0.0,
+        false,
+        0.0);
 
-    if (index != -1)
-    {
-        index += strlen(search);
+    g_PostExecRunOnMapStart = CreateConVar(
+        "postExecRunOnMapStart",
+        "0",
+        "If 1, re-executes the cfg file on every map start",
+        FCVAR_NONE,
+        true,
+        0.0,
+        true,
+        1.0);
 
-        // Skip any whitespace
-        while (commandLine[index] == ' ')
-        {
-            index++;
-        }
+    ReadVariables();
+    RunExec();
+}
 
-        // Now extract the path
-        if (commandLine[index] == '"')
-        {
-            // Quoted path
-            index++;    // skip the opening quote
-            int i = 0;
-            while (commandLine[index] != '\0' && commandLine[index] != '"' && i < sizeof(path) - 1)
-            {
-                path[i++] = commandLine[index++];
-            }
-            path[i] = '\0';
-        }
-        else
-        {
-            // Unquoted path
-            int i = 0;
-            while (commandLine[index] != '\0' && commandLine[index] != ' ' && i < sizeof(path) - 1)
-            {
-                path[i++] = commandLine[index++];
-            }
-            path[i] = '\0';
-        }
+public void OnMapStart()
+{
+    ReadVariables();
+    if (!gv_PostExecRunOnMapStart)
+        return;
 
-        PrintToServer("[PostExec] Found path: %s", path);
-        ExecuteCfgFile(path);
-    }
-    else
-    {
-        PrintToServer("[PostExec] No -postExec parameter found.");
-    }
+    RunExec();
+}
+
+public Action Timer_ExecuteCfg(Handle timer)
+{
+    ExecuteCfgFile(gv_PostExecPath);
+    return Plugin_Stop;
 }
 
 stock void ExecuteCfgFile(const char[] filePath)
 {
     Handle file = OpenFile(filePath, "r");
-
     if (file == null)
     {
         PrintToServer("[PostExec] Failed to open file: %s", filePath);
@@ -75,11 +108,9 @@ stock void ExecuteCfgFile(const char[] filePath)
     {
         TrimString(line);
 
-        // Ignore empty lines and comments
         if (line[0] == '\0' || StrContains(line, "//") == 0)
             continue;
 
-        // Strip inline comments
         int commentIndex = StrContains(line, "//");
         if (commentIndex != -1)
             line[commentIndex] = '\0';
@@ -87,9 +118,7 @@ stock void ExecuteCfgFile(const char[] filePath)
         TrimString(line);
 
         if (line[0] != '\0')
-        {
             ServerCommand("%s", line);
-        }
     }
 
     CloseHandle(file);
