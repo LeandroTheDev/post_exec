@@ -46,7 +46,7 @@ void RunExec()
 public void OnPluginStart()
 {
     g_PostExecPath = CreateConVar(
-        "postExec",
+        "postExecPath",
         "",
         "Path to the cfg file to execute on server start",
         FCVAR_NONE,
